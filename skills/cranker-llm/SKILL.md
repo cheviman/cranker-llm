@@ -78,8 +78,8 @@ With `--think` the thinking counts inside `--max-tokens`, and Qwen thinks a lot:
 budget (`--max-tokens` less up to 2,048 for the answer): past it, the server closes the thinking and the model
 answers. If one still comes back empty, the worker hands the cut thinking back and asks for the conclusion without
 thinking; the summary then says **`RECOVERED ... (check it)`**, and that answer is checked before anything else
-(it comes from half a reasoning). `--effort medium` or `low` (`"effort"` in a batch task) makes Qwen3.8 think less
-than its default `xhigh`. Maps, summaries and searches: no `--think`. If it must think: `--max-tokens 20000
+(it comes from half a reasoning). `--effort medium` or `low` (`"effort"` in a batch task) makes the model think less
+than `xhigh` (Qwen4's template calls medium `high`: the worker sends it that way). Maps, summaries and searches: no `--think`. If it must think: `--max-tokens 20000
 --keep-thinking`, and expect 10-15 minutes.
 
 A **server elsewhere** takes no thinking budget, so nothing closes its thinking before `--max-tokens`, and its
@@ -370,6 +370,9 @@ And **a report of the worker's work is this session's own** (`usage --session`, 
 both numbers: never another session's or project's added in, never consumption passed off as work done.
 
 ## What to delegate (measured with Qwen3.8-27B Q4_K_XL on an RTX 3090)
+
+Qwen4-35B-A3B, the default since 04-12-2026, was as right as the 27B on every step of `bench/bench.py`, 2.5 times
+as fast, with 192K of context (the README's "Qwen4-35B-A3B against the 27B"); the numbers below are the 27B's.
 
 | Task | Measured |
 |---|---|

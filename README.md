@@ -77,20 +77,22 @@ for your yes. Or do it yourself in a terminal (Python 3.10 or newer, standard li
 `py` outside Windows):
 
 ```
-cd ~/.claude/plugins/cache/cranker-llm/cranker-llm/1.8.0
+cd ~/.claude/plugins/cache/cranker-llm/cranker-llm/2.1.0
 py scripts/setup.py                                           # the models that fit your GPU
-py scripts/setup.py --profile qwen3.8-27b-q4kxl --dry-run     # what it would download
-py scripts/setup.py --profile qwen3.8-27b-q4kxl               # download and configure
+py scripts/setup.py --profile qwen4-35b-a3b-iq3xxs --dry-run  # what it would download
+py scripts/setup.py --profile qwen4-35b-a3b-iq3xxs            # download and configure
 py scripts/worker.py start
 ```
 
 Models, binaries, logs and config live in `CRANKER_HOME` (`~/.cranker-llm` by default), never inside the plugin.
 A download that is cut (Ctrl+C, the connection) goes on from the pieces it has when the same command runs again.
 Already have the model or llama-server? `--model-path` checks your file's SHA-256 against the profile, and
-`--llama-server` uses your binary. On Linux and macOS, install llama.cpp b12421 or newer yourself (a CUDA, Metal or
-Vulkan build); the setup downloads it only on Windows.
+`--llama-server` uses your binary. On Linux and macOS, install llama.cpp yourself (a CUDA, Metal or Vulkan build):
+b12973 or newer for Qwen4, b12421 for the others; the setup downloads it only on Windows, and next to an older one
+(`bin-b12973`) when a profile needs a newer build.
 
-`/worker-status` says whether it is running and what it saved today; `/worker-usage` gives the whole bill.
+`/worker-status` says whether it is running and what it saved today; `/worker-usage` gives the whole bill;
+`/worker-runs` what its runs read and wrote in the last 7 days, at Claude's price.
 
 ## Three ways in
 
@@ -488,14 +490,22 @@ is one thing to send there; a client's is another.
 
 | Profile | GPU | Status | Use it for |
 |---|---|---|---|
-| `qwen3.8-27b-q4kxl`: Qwen3.8-27B UD-Q4_K_XL (unsloth), 17.7 GB | 24 GB | measured | everything: the default |
+| `qwen4-35b-a3b-iq3xxs`: Qwen4-35B-A3B UD-IQ3_XXS (unsloth), 17.2 GB + an 11.5 GB table in RAM | 24 GB, 192K of context; 16 GB of RAM free | measured | everything: the default since 04-12-2026 |
+| `qwen3.8-27b-q4kxl`: Qwen3.8-27B UD-Q4_K_XL (unsloth), 17.7 GB | 24 GB | measured | everything, at a third of the speed and 64K: the default until 04-12-2026 |
+| `qwen3.8-27b-q5km`: Qwen3.8-27B UD-Q5_K_M (unsloth), 19.9 GB | 24 GB, ~0.6 GB to spare | measured | nothing the default does not: as right on the bench, ~8 % slower |
+| `qwen3.8-27b-q6k`: Qwen3.8-27B UD-Q6_K (unsloth), 22.0 GB | 24 GB, 48K and 4 slots | measured | nothing the default does not: as right on the bench, slower, less context |
 | `bonsai2-27b-q2_0`: Ternary Bonsai 2 27B Q2_0 (PrismML), 7.6 GB | 12 GB and up | measured on 24 GB only | reading in volume, and speed; not exact edits |
 | `qwen3.8-27b-iq3s`: Qwen3.8-27B UD-IQ3_S (unsloth), 12.0 GB | 16 GB | untested | |
 | `daisyrose-27b-q4km`: DaisyRose-27B Q4_K_M (bartowski), 17.3 GB | 24 GB | untested | a fine-tune of Qwen3.8-27B for long agent tasks, to compare against the default |
 
 Everything here was measured on one machine: an RTX 3090 (24 GB) at 260 W, on Windows 11, on 15 and 16 November
-2026. Other GPUs and the Linux and macOS paths are not measured yet; numbers from yours are welcome (see
+2026; the Q5_K_M and Q6_K against the default at 350 W on 23 November. A bigger quant was no better on any test
+of `bench/bench.py`: the rename's code was right 40 of 40 times with all three, and every miss of the whole file
+was the same header comment renamed. What a bigger quant may buy is on harder work than the bench asks, and that
+is not measured. Other GPUs and the Linux and macOS paths are not measured yet; numbers from yours are welcome (see
 "Benchmark your machine").
+
+Qwen4-35B-A3B was measured against the 27B at 350 W on 4 December 2026, and is the default since: see below.
 
 <details>
 <summary><b>Untested candidates</b>: smaller cards, mixtures of experts, Macs</summary>
@@ -523,6 +533,30 @@ system RAM (`--n-cpu-moe`) it might run on a 24 GB card with 64 GB or more of RA
 card.
 
 </details>
+
+### Qwen4-35B-A3B against the 27B (RTX 3090 at 350 W, 4 December 2026)
+
+| | Qwen4-35B-A3B UD-IQ3_XXS | Qwen3.8-27B UD-Q4_K_XL |
+|---|---|---|
+| Files | 17.2 GB on the GPU, an 11.5 GB table in RAM | 17.7 GB |
+| GPU memory, 8 slots (with the desktop's 2.9 GB) | 21.1 GB at 64K, 22.0 at 128K, 23.2 at 192K | 23.2 GB at 64K |
+| One request / a batch of 16 | 100 / 178 tok/s | 38 / 107 tok/s |
+| Rename a local in sample.c: the code / the whole file | 40 of 40 / 27 of 40 | 40 of 40 / 26 of 40 |
+| Agent: who calls elevator_step | exact, 8 s | exact, 16 s |
+| Function lines in 2,270 lines of worker.py, with `--number` | 93 of 93, 38 s | 93 of 93, 91 s |
+
+- **A mixture of experts with 3B active a token**: as right as the dense 27B on every step of `bench/bench.py`, and
+  2.5 times as fast. Every miss of the whole file, with both, was sample.c's header comment renamed.
+- **The engram table stays in system RAM** (`-ot per_layer_token_embd=CPU`, in the profile's `extra`): each token
+  reads one row of it, so it costs no GPU memory and no speed that the bench saw. unsloth's Q8_0 table instead of the
+  quant's own IQ4_NL (`--ple`, 21.8 GB more to download) did no better.
+- **192K of context**: the whole `worker.py` (4,470 lines, 79,600 tokens, past the 27B's 64K) was mapped in one
+  request in 65 s, 181 of 181 function lines exact. 256K starts too, at 23.8 GB, too close to 24 (see "Things learned
+  the hard way").
+- **Without `--number` it says it cannot give line numbers** instead of guessing; the 27B gave 91, none exact.
+- **Its template names the efforts xhigh, high, low and off**: `--effort medium` goes to it as `high` (2.1.0).
+- Not measured yet: Qwen4's own sampling (temperature 1.0 when thinking); the bench ran with the Qwen3 values in
+  `sampling`.
 
 ### Measured (RTX 3090 at 260 W)
 
@@ -598,6 +632,24 @@ total                                          7.80            15.59            
   session's own.
 
 Benchmarks run with `CRANKER_USAGE_TAG=bench` and stay out of the totals unless `--all`.
+
+### What each run consumed, at Claude's price (`runs.jsonl`)
+
+Every `ask`, `batch` or `agent` run that sent anything adds one line to `logs/runs.jsonl` when it ends (a batch is one
+run, whatever its tasks): when it started and ended, the command, the caller's folder and session, its requests, what
+the worker read (`in`) and wrote (`out`, thinking included), and `claude_usd`: the same tokens on Claude at the API
+list price of that day, read at the input price and written at the output price, by model. The prices go into the
+line too (`prices`), so a week that was measured stays as it was if they change; what a server elsewhere cost goes
+in `remote`. A batch stopped with Ctrl+C still writes its line. `usage` shows the runs by day:
+
+```
+runs (runs.jsonl) at Claude price    runs requests         read     written   Opus 5.5 USD  Fable 5.2 USD
+2026-11-27                              2        2       24,581       1,175           0.12           0.24
+```
+
+This is what the runs consumed, whatever came of them; the table "USD saved" above is what was kept off Claude.
+The table alone, for the last 7 days: `worker.py runs` (`--days N`, `--since` a day, `--session`), or
+`/worker-runs [YYYY-MM-DD]` in Claude Code.
 
 ## The scale
 
@@ -795,15 +847,15 @@ setup's download against a server that drops the connection. A couple of minutes
 |---|---|
 | `.claude-plugin/` | plugin and marketplace manifests |
 | `skills/cranker-llm/SKILL.md` | when and how Claude uses the worker, and how it checks what comes back |
-| `commands/` | `/worker-status`, `/worker-usage` |
+| `commands/` | `/worker-status`, `/worker-usage`, `/worker-runs` |
 | `hooks/hooks.json`, `scripts/read_guard.py` | the read guard (off until `read_guard.roots` lists folders) |
 | `hooks/hooks.json`, `scripts/local_share.py` | the scale: the day's report, and the note to sessions below it |
-| `scripts/worker.py` | start, stop, local, status, config, ask, batch, agent, usage |
+| `scripts/worker.py` | start, stop, local, status, config, ask, batch, agent, usage, runs |
 | `scripts/setup.py` | profiles, downloads with SHA-256, config |
 | `profiles/profiles.json` | the models, with what was measured on each |
 | `bench/bench.py`, `bench/sample.c` | the benchmarks |
 | `tests/test_*.py`, `tests/fake_llama.py` | the tests (`test_context.py`: the context pack, the brief's note and the check tried first; 1.7.0's `test_check_bad.py`, `test_named.py`, `test_resume.py`, `test_variants.py`, `test_remote_think.py`, `test_reach.py`; 1.8.0's `test_best_round.py`, and more in
-`test_remote_think.py` and `test_reach.py`), and the stand-in for llama-server they run against |
+`test_remote_think.py` and `test_reach.py`; 2.0.0's `test_runs.py`, the runs log; 2.1.0's `test_local_effort.py`, the efforts in the local template's names), and the stand-in for llama-server they run against |
 | `tests/fixtures/` | real answers that went wrong, which the tests replay |
 
 Settings are in `CRANKER_HOME/config.json`: `local`, `model`, `llama_server`, `template`, `alias`, `port`, `ctx`, `parallel`,
@@ -821,6 +873,6 @@ of the tokens went on reading assembly, maps and logs, and the weekly limit had 
 ## Licence
 
 BSD 3-Clause (`LICENSE`). Nothing third-party ships here. llama.cpp (MIT, ggml-org) and the models are downloaded
-from their own sources under their own licences: Qwen3.8-27B is Apache 2.0 (Alibaba Cloud), with GGUF files by
-unsloth; Ternary Bonsai 2 is Apache 2.0 (Prism ML); DaisyRose-27B is Apache 2.0 (RadixArk), with GGUF files by
+from their own sources under their own licences: Qwen4-35B-A3B and Qwen3.8-27B are Apache 2.0 (Alibaba Cloud), with
+GGUF files by unsloth; Ternary Bonsai 2 is Apache 2.0 (Prism ML); DaisyRose-27B is Apache 2.0 (RadixArk), with GGUF files by
 bartowski.
