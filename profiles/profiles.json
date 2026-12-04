@@ -1,7 +1,31 @@
 [
   {
+    "name": "qwen4-35b-a3b-iq3xxs",
+    "title": "Qwen4-35B-A3B UD-IQ3_XXS (unsloth): the default for a 24 GB GPU, with 16 GB of RAM to spare; 192K of context",
+    "min_vram_gb": 24,
+    "status": "measured",
+    "measured": "RTX 3090 at 350 W, 04-12-2026, against Qwen3.8-27B UD-Q4_K_XL on the same day: 100 tok/s on one request (the 27B 38), 178 tok/s in all on a batch of 16 (107); the rename's code right 40 of 40 times (40 of 40), the whole file 27 of 40 (26 of 40), every miss the same comment as the 27B's; the agent exact in 8 s (16 s); 93 of 93 function lines with --number in 38 s (91 s), and without --number it says it cannot give them instead of guessing. A mixture of experts with 3B active a token. 17.2 GB of weights on the GPU; its 11.5 GB engram table (file 2 of 2) stays in system RAM (-ot per_layer_token_embd=CPU). GPU with the desktop's 2.9 GB, 8 slots: 21.1 GB at 64K, 22.0 at 128K, 23.2 at 192K, 23.8 at 256K (too close to 24). At 192K the whole worker.py (4,470 lines, 79,600 tokens) mapped in one request in 65 s, 181 of 181 lines exact. Unsloth's Q8_0 table (--ple) was measured too and did no better. Needs llama.cpp b12973 or newer.",
+    "model": {
+      "repo": "unsloth/Qwen4-35B-A3B-GGUF",
+      "file": "UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf",
+      "size": 17214963808,
+      "sha256": "5dd9d1b30830d9573649aa1d2d2e5a6533e2f6c8eba27bd6e042c6a2adb50ecb",
+      "shards": [
+        {
+          "file": "UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00002-of-00002.gguf",
+          "size": 11520258240,
+          "sha256": "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"
+        }
+      ],
+      "license": "Apache-2.0 (Qwen/Qwen4-35B-A3B)"
+    },
+    "llama_min": 12973,
+    "config": {"alias": "qwen4-35b-a3b", "ctx": 196608, "parallel": 8, "cache_type": "q8_0", "spec": "ngram-mod",
+               "extra": ["-ot", "per_layer_token_embd=CPU"]}
+  },
+  {
     "name": "qwen3.8-27b-q4kxl",
-    "title": "Qwen3.8-27B UD-Q4_K_XL (unsloth): the default for a 24 GB GPU",
+    "title": "Qwen3.8-27B UD-Q4_K_XL (unsloth): the default for a 24 GB GPU until 04-12-2026; one file, 64K of context",
     "min_vram_gb": 22,
     "status": "measured",
     "measured": "RTX 3090 capped at 260 W, 15-11-2026: 30.7 tok/s on one request, ~118 tok/s in all on batches of 8; a 666-line C file summarised in 47 s (25 of 25 functions, 22 accurate); the agent's who-calls-what exact in 2-4 turns; renamed a local in 120 lines of C right 6 of 6 times. 21 GB of the GPU with the desktop's. At 350 W, 23-11-2026: 31-40 tok/s on one request, 119 tok/s in all on a batch of 16; the rename's code right 40 of 40 times, the whole file 32 of 40 (the other 8 also renamed the variable in sample.c's header comment); 95 of 96 function lines exact with --number. Q5_K_M and Q6_K were measured against it on the same day and did no better: see their profiles.",

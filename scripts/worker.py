@@ -1938,11 +1938,40 @@ def _there(body, there):
         SPILL["slots"].release()
 
 
+# The efforts are named as Qwen3.8's template names them (EFFORTS). Qwen4's (04-12-2026) takes xhigh, high, low and
+# off, and refuses medium with HTTP 500: an effort the running template does not list goes as its neighbour.
+EFFORT_SWAP = {"medium": "high", "high": "medium"}
+_local_efforts = None
+
+
+def local_efforts():
+    """The efforts the running server's chat template accepts, from its "reasoning_effort not in (...)" check; ()
+    when it has none. Read once per process, once the server answers /props"""
+    global _local_efforts
+    if _local_efforts is None:
+        try:
+            tpl = _get("/props").get("chat_template", "")
+        except Exception:
+            return ()
+        m = re.search(r"reasoning_effort\s+not\s+in\s*\(([^)]*)\)", tpl)
+        _local_efforts = tuple(re.findall(r"['\"](\w+)['\"]", m.group(1))) if m else ()
+    return _local_efforts
+
+
+def local_effort(effort):
+    known = local_efforts()
+    if not known or effort in known or EFFORT_SWAP.get(effort) not in known:
+        return effort
+    return EFFORT_SWAP[effort]
+
+
 def _chat_local(body, spill=False):
     t0 = time.time()
     kwargs = body.get("chat_template_kwargs") or {}
     if not kwargs.get("enable_thinking") and "reasoning_effort" in kwargs:  # a plain request's is for a remote's
         body = {**body, "chat_template_kwargs": {k: v for k, v in kwargs.items() if k != "reasoning_effort"}}
+    elif kwargs.get("reasoning_effort") and local_effort(kwargs["reasoning_effort"]) != kwargs["reasoning_effort"]:
+        body = {**body, "chat_template_kwargs": {**kwargs, "reasoning_effort": local_effort(kwargs["reasoning_effort"])}}
     r = post_with_room("/v1/chat/completions", body, spill)
     choice = r["choices"][0]
     msg = choice["message"]

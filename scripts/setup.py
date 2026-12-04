@@ -36,7 +36,8 @@ WINDOWS = os.name == "nt"
 UA = {"User-Agent": "cranker-llm-setup"}
 
 LLAMA_TAG = "b12421"  # measured with every profile here (15-11-2026); Bonsai needs b11556 or newer
-LLAMA_RELEASE_API = f"https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/{LLAMA_TAG}"
+# A profile's "llama_min" (a build number) raises it for that profile: Qwen4 needs b12973 (04-12-2026)
+LLAMA_RELEASE_API = "https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/{tag}"
 
 
 # ------------------------------------------------------------------------------------------------- downloading
@@ -186,19 +187,36 @@ def gpu():
         return None
 
 
-def llama_assets(cuda):
-    """The pinned release's Windows CUDA build and its runtime: the newest CUDA the driver supports"""
-    with urllib.request.urlopen(urllib.request.Request(LLAMA_RELEASE_API, headers=UA), timeout=30) as r:
+def llama_tag(prof):
+    """The llama.cpp release a profile is set up with: the pinned one, or the profile's llama_min when newer"""
+    need = prof.get("llama_min") or 0
+    return f"b{need}" if need > int(LLAMA_TAG[1:]) else LLAMA_TAG
+
+
+def server_build(path):
+    """The build number a llama-server prints with --version, or None"""
+    try:
+        r = subprocess.run([str(path), "--version"], capture_output=True, text=True, timeout=30)
+        m = re.search(r"build (\d+)", r.stdout + r.stderr)
+        return int(m.group(1)) if m else None
+    except Exception:
+        return None
+
+
+def llama_assets(cuda, tag=LLAMA_TAG):
+    """The release's Windows CUDA build and its runtime: the newest CUDA the driver supports"""
+    url = LLAMA_RELEASE_API.format(tag=tag)
+    with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30) as r:
         rel = json.loads(r.read().decode("utf-8"))
     builds = {}
     for a in rel["assets"]:
-        m = re.match(r"(llama-%s|cudart-llama)-bin-win-cuda-([\d.]+)-x64\.zip$" % LLAMA_TAG, a["name"])
+        m = re.match(r"(llama-%s|cudart-llama)-bin-win-cuda-([\d.]+)-x64\.zip$" % tag, a["name"])
         if m:
             builds.setdefault(m.group(2), {})[m.group(1).split("-")[0]] = a
     ok = sorted((v for v in builds if cuda is None or tuple(int(x) for x in v.split(".")) <= cuda),
                 key=lambda v: tuple(int(x) for x in v.split(".")))
     if not ok:
-        raise RuntimeError(f"no CUDA build of {LLAMA_TAG} for a driver with CUDA {cuda}: update the NVIDIA driver")
+        raise RuntimeError(f"no CUDA build of {tag} for a driver with CUDA {cuda}: update the NVIDIA driver")
     pick = builds[ok[-1]]
     return [(a["name"], a["browser_download_url"], a["size"], a["digest"].split(":", 1)[1])
             for a in (pick["llama"], pick["cudart"])]
@@ -262,20 +280,43 @@ def main():
     else:
         url = f"https://huggingface.co/{m['repo']}/resolve/main/{m['file']}"
         plan.append((m["file"], url, m["size"], m["sha256"], model_path))
+    # the model's other files (Qwen4: its engram table, file 2 of 2): next to the first, where llama.cpp looks
+    for s in m.get("shards", []):
+        path = model_path.with_name(Path(s["file"]).name)
+        if have_file(path, s["size"], s["sha256"]):
+            print(f"model, {path.name}: already there, checked")
+        else:
+            url = f"https://huggingface.co/{m['repo']}/resolve/main/{s['file']}"
+            plan.append((s["file"], url, s["size"], s["sha256"], path))
 
+    tag = llama_tag(prof)
+    need = prof.get("llama_min")
+    exe = "llama-server.exe" if WINDOWS else "llama-server"
     server = None
     if a.llama_server:
         server = Path(a.llama_server)
     elif shutil.which("llama-server"):
         server = Path(shutil.which("llama-server"))
-    elif (HOME / "bin" / ("llama-server.exe" if WINDOWS else "llama-server")).exists():
-        server = HOME / "bin" / ("llama-server.exe" if WINDOWS else "llama-server")
-    elif WINDOWS and g:
-        for name, url, size, sha in llama_assets(g[2]):
+    elif (HOME / "bin" / exe).exists():
+        server = HOME / "bin" / exe
+    ours = HOME / ("bin" if tag == LLAMA_TAG else f"bin-{tag}") / exe  # where the setup unpacks this tag
+    build = server_build(server) if server and need and not a.llama_server else None
+    if server and need and not a.llama_server and build is None:
+        print(f"warning: {server} does not say its build; {prof['name']} needs b{need} or newer")
+    elif build is not None and build < need:
+        if not (WINDOWS and g):
+            print(f"llama-server {server} is b{build}, and {prof['name']} needs b{need} or newer: install a newer "
+                  f"llama.cpp (a CUDA, Metal or Vulkan build) and pass --llama-server PATH")
+            return 1
+        print(f"llama-server {server} is b{build}, and {prof['name']} needs b{need}: {ours.parent.name} beside it")
+        server = ours
+    if server is None and WINDOWS and g:
+        server = ours
+    if server is not None and not server.exists() and server == ours:
+        for name, url, size, sha in llama_assets(g[2], tag):
             plan.append((name, url, size, sha, HOME / "downloads" / name))
-        server = HOME / "bin" / "llama-server.exe"
-    else:
-        print(f"llama-server not found: install llama.cpp {LLAMA_TAG} or newer (a CUDA, Metal or Vulkan build) and "
+    elif server is None:
+        print(f"llama-server not found: install llama.cpp {tag} or newer (a CUDA, Metal or Vulkan build) and "
               f"pass --llama-server PATH")
         return 1
     print(f"llama-server: {server}" + ("" if server.exists() else " (to be unpacked)"))
@@ -297,7 +338,7 @@ def main():
             download(url, out, size, sha)
             if name.endswith(".zip"):
                 with zipfile.ZipFile(out) as z:
-                    z.extractall(HOME / "bin")
+                    z.extractall(server.parent)
     elif a.dry_run:
         print("\n(dry run: nothing to download; the config would be written)")
         return 0
